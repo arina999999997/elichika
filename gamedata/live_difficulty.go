@@ -87,25 +87,7 @@ func (ld *LiveDifficulty) populate(gamedata *Gamedata) {
 	// 2-way links
 	ld.Live.LiveDifficulties = append(ld.Live.LiveDifficulties, ld)
 	ld.LiveId = &gamedata.Live[*ld.LiveId].LiveId
-	var err error
-	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-		err = session.Table("m_live_difficulty_mission").Where("live_difficulty_master_id = ?", ld.LiveDifficultyId).OrderBy("position").Find(&gamedata.LiveDifficulty[ld.LiveDifficultyId].Missions)
-	})
 
-	utils.CheckErr(err)
-	// if ld.LiveDifficultyId == 9999 || ld.LiveDifficultyId/10 == 6000000  {
-	// 	return
-	// }
-
-	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-		err = session.Table("m_live_difficulty_gimmick").Where("live_difficulty_master_id = ?", ld.LiveDifficultyId).Find(&ld.LiveDifficultyGimmicks)
-	})
-	utils.CheckErr(err)
-
-	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-		err = session.Table("m_live_difficulty_note_gimmick").Where("live_difficulty_id = ?", ld.LiveDifficultyId).Find(&ld.LiveDifficultyNoteGimmicks)
-	})
-	utils.CheckErr(err)
 	for i := range ld.LiveDifficultyNoteGimmicks {
 		ld.LiveDifficultyNoteGimmicks[i].populate()
 	}
@@ -301,6 +283,43 @@ func loadLiveDifficulty(gamedata *Gamedata) {
 		err = session.Table("m_live_difficulty").Find(&gamedata.LiveDifficulty)
 	})
 	utils.CheckErr(err)
+
+	type liveDifficultyMissionRow struct {
+		LiveDifficultyMasterId int32                 `xorm:"'live_difficulty_master_id'"`
+		Mission                LiveDifficultyMission `xorm:"extends"`
+	}
+	var allMissions []liveDifficultyMissionRow
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_live_difficulty_mission").OrderBy("live_difficulty_master_id, position").Find(&allMissions)
+	})
+	utils.CheckErr(err)
+	for _, row := range allMissions {
+		if ld, ok := gamedata.LiveDifficulty[row.LiveDifficultyMasterId]; ok {
+			ld.Missions = append(ld.Missions, row.Mission)
+		}
+	}
+
+	var allGimmicks []LiveDifficultyGimmick
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_live_difficulty_gimmick").Find(&allGimmicks)
+	})
+	utils.CheckErr(err)
+	for _, g := range allGimmicks {
+		if ld, ok := gamedata.LiveDifficulty[g.LiveDifficultyMasterId]; ok {
+			ld.LiveDifficultyGimmicks = append(ld.LiveDifficultyGimmicks, g)
+		}
+	}
+
+	var allNoteGimmicks []LiveDifficultyNoteGimmick
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_live_difficulty_note_gimmick").OrderBy("live_difficulty_id, note_id").Find(&allNoteGimmicks)
+	})
+	utils.CheckErr(err)
+	for _, ng := range allNoteGimmicks {
+		if ld, ok := gamedata.LiveDifficulty[ng.LiveDifficultyId]; ok {
+			ld.LiveDifficultyNoteGimmicks = append(ld.LiveDifficultyNoteGimmicks, ng)
+		}
+	}
 	// ordered iteration is important here
 	ids := []int32{}
 	for id := range gamedata.LiveDifficulty {

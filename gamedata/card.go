@@ -49,21 +49,8 @@ func (card *Card) populate(gamedata *Gamedata) {
 	card.TrainingTree = gamedata.TrainingTree[*card.TrainingTreeMasterId]
 	card.TrainingTreeMasterId = &card.TrainingTree.Id
 	card.Rarity = gamedata.CardRarity[card.CardRarityType]
-	{
+	if card.CardGradeUpItem == nil {
 		card.CardGradeUpItem = make(map[int32](map[int32]client.Content))
-		gradeUps := []CardGradeUpItem{}
-		var err error
-		gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-			err = session.Table("m_card_grade_up_item").Where("card_id = ?", card.Id).Find(&gradeUps)
-		})
-		utils.CheckErr(err)
-		for _, gradeUp := range gradeUps {
-			_, exist := card.CardGradeUpItem[gradeUp.Grade]
-			if !exist {
-				card.CardGradeUpItem[gradeUp.Grade] = make(map[int32]client.Content)
-			}
-			card.CardGradeUpItem[gradeUp.Grade][gradeUp.Resource.ContentId] = gradeUp.Resource
-		}
 	}
 
 	gamedata.CardByMemberId[*card.MemberMasterId] = append(gamedata.CardByMemberId[*card.MemberMasterId], card)
@@ -78,6 +65,27 @@ func loadCard(gamedata *Gamedata) {
 	})
 	utils.CheckErr(err)
 	gamedata.CardByMemberId = map[int32][]*Card{}
+
+	type cardGradeUpRow struct {
+		CardId int32           `xorm:"'card_id'"`
+		Item   CardGradeUpItem `xorm:"extends"`
+	}
+	var allGradeUps []cardGradeUpRow
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_card_grade_up_item").Find(&allGradeUps)
+	})
+	utils.CheckErr(err)
+	for _, r := range allGradeUps {
+		if card, ok := gamedata.Card[r.CardId]; ok {
+			if card.CardGradeUpItem == nil {
+				card.CardGradeUpItem = make(map[int32](map[int32]client.Content))
+			}
+			if _, exist := card.CardGradeUpItem[r.Item.Grade]; !exist {
+				card.CardGradeUpItem[r.Item.Grade] = make(map[int32]client.Content)
+			}
+			card.CardGradeUpItem[r.Item.Grade][r.Item.Resource.ContentId] = r.Item.Resource
+		}
+	}
 
 	for _, card := range gamedata.Card {
 		card.populate(gamedata)

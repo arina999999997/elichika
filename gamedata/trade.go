@@ -61,29 +61,60 @@ func loadTrade(gamedata *Gamedata) {
 	})
 	utils.CheckErr(err)
 
+	type masterTradeRow struct {
+		Id                int32 `xorm:"'id'"`
+		TradeType         int32 `xorm:"'trade_type'"`
+		SourceContentType int32 `xorm:"'source_content_type'"`
+		SourceContentId   int32 `xorm:"'source_content_id'"`
+	}
+	var allMasterTrades []masterTradeRow
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_trade").Cols("id", "trade_type", "source_content_type", "source_content_id").Find(&allMasterTrades)
+	})
+	utils.CheckErr(err)
+	masterTrades := make(map[int32]masterTradeRow, len(allMasterTrades))
+	for _, r := range allMasterTrades {
+		masterTrades[r.Id] = r
+	}
+
+	var allServerProducts []client.TradeProduct
+	gamedata.ServerdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("s_trade_product").OrderBy("trade_id, product_id").Find(&allServerProducts)
+	})
+	utils.CheckErr(err)
+	serverProductsByTrade := make(map[int32][]client.TradeProduct)
+	for _, p := range allServerProducts {
+		serverProductsByTrade[p.TradeId] = append(serverProductsByTrade[p.TradeId], p)
+	}
+
+	type masterTradeProductRow struct {
+		Id            int32 `xorm:"'id'"`
+		TradeMasterId int32 `xorm:"'trade_master_id'"`
+	}
+	var allClientProducts []masterTradeProductRow
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_trade_product").OrderBy("trade_master_id, id").Cols("id", "trade_master_id").Find(&allClientProducts)
+	})
+	utils.CheckErr(err)
+	clientProductIdsByTrade := make(map[int32][]int32)
+	for _, p := range allClientProducts {
+		clientProductIdsByTrade[p.TradeMasterId] = append(clientProductIdsByTrade[p.TradeMasterId], p.Id)
+	}
+
 	for id, trade := range gamedata.Trade {
-		var exist bool
-		var err error
-		gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-			exist, err = session.Table("m_trade").Where("id = ?", id).Cols("trade_type", "source_content_type", "source_content_id").Get(&trade.TradeType, &trade.SourceContentType, &trade.SourceContentId)
-		})
-		utils.CheckErr(err)
+		mt, exist := masterTrades[id]
 		if !exist {
 			log.Println("Warning: Skipped trade ", id, " (did not exist in masterdata.db)")
 			delete(gamedata.Trade, id)
 			continue
 		}
+		trade.TradeType = mt.TradeType
+		trade.SourceContentType = mt.SourceContentType
+		trade.SourceContentId = mt.SourceContentId
+
 		// server and client product_id might not be the same, we need to sync it here
-		serverProducts := []client.TradeProduct{}
-		gamedata.ServerdataDb.Do(func(session *xorm.Session) {
-			err = session.Table("s_trade_product").Where("trade_id = ?", id).OrderBy("product_id").Find(&serverProducts)
-		})
-		utils.CheckErr(err)
-		clientProductIds := []int32{}
-		gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-			err = session.Table("m_trade_product").Where("trade_master_id = ?", id).OrderBy("id").Cols("id").Find(&clientProductIds)
-		})
-		utils.CheckErr(err)
+		serverProducts := serverProductsByTrade[id]
+		clientProductIds := clientProductIdsByTrade[id]
 
 		n := len(serverProducts)
 		m := len(clientProductIds)

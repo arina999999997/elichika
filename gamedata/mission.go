@@ -42,12 +42,6 @@ type Mission struct {
 }
 
 func (m *Mission) populate(gamedata *Gamedata) {
-	var err error
-	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-		err = session.Table("m_mission_reward").Where("mission_id = ?", m.Id).OrderBy("display_order").Find(&m.Rewards)
-	})
-	utils.CheckErr(err)
-
 	if m.EndAt == 0 {
 		m.EndAt = (1 << 63) - 1
 	}
@@ -61,6 +55,21 @@ func loadMission(gamedata *Gamedata) {
 		err = session.Table("m_mission").Find(&gamedata.Mission)
 	})
 	utils.CheckErr(err)
+
+	type missionRewardRow struct {
+		MissionId int32          `xorm:"'mission_id'"`
+		Reward    client.Content `xorm:"extends"`
+	}
+	var allRewards []missionRewardRow
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_mission_reward").OrderBy("mission_id, display_order").Find(&allRewards)
+	})
+	utils.CheckErr(err)
+	for _, r := range allRewards {
+		if m, ok := gamedata.Mission[r.MissionId]; ok {
+			m.Rewards = append(m.Rewards, r.Reward)
+		}
+	}
 	gamedata.MissionByClearConditionType = make(map[int32][]*Mission)
 	gamedata.MissionByTerm = make(map[int32][]*Mission)
 	gamedata.MissionByTriggerType = make(map[int32][]*Mission)
