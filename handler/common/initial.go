@@ -38,6 +38,7 @@ func initial(ctx *gin.Context) {
 		lang = "ja"
 	}
 	loc := locale.EnsureLoaded(lang)
+	locale.RememberLocale(lang)
 	ctx.Set("locale", loc)
 	ctx.Set("gamedata", loc.Gamedata)
 	ctx.Set("dictionary", loc.Dictionary)

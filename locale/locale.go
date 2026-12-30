@@ -11,6 +11,8 @@ import (
 	"elichika/utils"
 
 	"fmt"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,10 +22,12 @@ import (
 // create one engine for each potential file being read
 // each locale is free to create and store its own session
 var (
-	enginesMu   sync.Mutex
-	engines     = map[string]*xorm.Engine{}
-	assetLoadMu sync.Mutex
-	gamedataMu  sync.Mutex
+	enginesMu            sync.Mutex
+	engines              = map[string]*xorm.Engine{}
+	assetLoadMu          sync.Mutex
+	gamedataMu           sync.Mutex
+	rememberLocaleMu     sync.Mutex
+	lastRememberedLocale string
 )
 
 func GetEngine(path string) *xorm.Engine {
@@ -103,6 +107,37 @@ func EnsureLoaded(language string) *Locale {
 	}
 	loc.EnsureLoaded()
 	return loc
+}
+
+func lastLocalePath() string {
+	return config.RootPath + "last_locale.txt"
+}
+
+func PreloadLocale() string {
+	if data, err := os.ReadFile(lastLocalePath()); err == nil {
+		saved := strings.TrimSpace(string(data))
+		if _, ok := Locales[saved]; ok {
+			rememberLocaleMu.Lock()
+			lastRememberedLocale = saved
+			rememberLocaleMu.Unlock()
+			return saved
+		}
+	}
+	return config.DefaultPreloadLocale
+}
+
+func RememberLocale(language string) {
+	if _, ok := Locales[language]; !ok {
+		return
+	}
+	rememberLocaleMu.Lock()
+	if lastRememberedLocale == language {
+		rememberLocaleMu.Unlock()
+		return
+	}
+	lastRememberedLocale = language
+	rememberLocaleMu.Unlock()
+	_ = os.WriteFile(lastLocalePath(), []byte(language+"\n"), 0644)
 }
 
 var (

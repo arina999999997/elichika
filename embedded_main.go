@@ -6,6 +6,7 @@ import (
 	"elichika/config"
 	"elichika/embedded"
 	_ "elichika/handler"
+	"elichika/locale"
 	"elichika/log"
 	"elichika/router"
 	_ "elichika/subsystem"
@@ -31,6 +32,9 @@ func init() {
 	log.Println("Exit main init, server should be live")
 	embedded.SendLoadedSignal()
 	log.ElichikaReady = true
+	if preload := locale.PreloadLocale(); preload != "" {
+		go locale.EnsureLoaded(preload)
+	}
 }
 
 func main() {}
