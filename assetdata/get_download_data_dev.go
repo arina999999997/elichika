@@ -11,6 +11,8 @@ type DownloadData struct {
 }
 
 func GetDownloadData(packname string) DownloadData {
+	mu.RLock()
+	defer mu.RUnlock()
 	_, exist := Metapack[packname]
 	if exist {
 		return DownloadData{

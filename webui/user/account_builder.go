@@ -25,6 +25,8 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 )
@@ -62,6 +64,52 @@ func (bf *BuilderFeature) ToHTML() string {
 	</form>
 </div>`, bf.FeaturePath, bf.FeatureName, bf.Input, bf.FeaturePath, bf.FeaturePath, bf.ButtonText)
 	return html
+}
+
+var (
+	memberOptionsOnce sync.Once
+	memberOptionsHTML string
+)
+
+func getMemberOptionsHTML() string {
+	memberOptionsOnce.Do(func() {
+		memberPattern := `<option value="%d">%s</option>` + "\n"
+		gd := locale.EnsureLoaded("en").Gamedata
+		members := []*gamedata.Member{}
+		for _, member := range gd.Member {
+			members = append(members, member)
+		}
+		sort.Slice(members, func(i, j int) bool {
+			return members[i].Id < members[j].Id
+		})
+		memberIdToBitIndex := func(id int32) int32 {
+			if id <= 9 {
+				return 1 << (id - 1)
+			} else if id <= 109 {
+				return 1 << (id - 101 + 9)
+			} else {
+				return 1 << (id - 201 + 18)
+			}
+		}
+		var b strings.Builder
+		everyone := int32(0)
+		for _, member := range members {
+			everyone |= memberIdToBitIndex(member.Id)
+		}
+		b.WriteString(fmt.Sprintf(memberPattern, everyone, "Everyone"))
+		group := [4]int32{}
+		for _, member := range members {
+			group[member.MemberGroup] |= memberIdToBitIndex(member.Id)
+		}
+		for i := int32(1); i <= 3; i++ {
+			b.WriteString(fmt.Sprintf(memberPattern, group[i], gd.MemberGroup[i].GroupName))
+		}
+		for _, member := range members {
+			b.WriteString(fmt.Sprintf(memberPattern, memberIdToBitIndex(member.Id), member.Name))
+		}
+		memberOptionsHTML = b.String()
+	})
+	return memberOptionsHTML
 }
 
 func builderForm(ctx *gin.Context) {
@@ -111,7 +159,7 @@ function get_maxed_account() {
 </script>
 `
 	for _, feature := range builderFeatures {
-		form += feature.ToHTML()
+		form += strings.ReplaceAll(feature.ToHTML(), "__MEMBER_OPTIONS__", getMemberOptionsHTML())
 		form += "\n"
 	}
 	ctx.HTML(http.StatusOK, "logged_in_user.html", gin.H{
@@ -239,18 +287,7 @@ func init() {
 		})
 
 	{
-		memberOptions := ""
-		memberPattern := `<option value="%d">%s</option>` + "\n"
-
-		gd := locale.Locales["en"].Gamedata
-		members := []*gamedata.Member{}
-		for _, member := range gd.Member {
-			members = append(members, member)
-		}
-		sort.Slice(members, func(i, j int) bool {
-			return members[i].Id < members[j].Id
-		})
-		// all filter
+		memberOptions := "__MEMBER_OPTIONS__"
 		memberIdToBitIndex := func(id int32) int32 {
 			if id <= 9 {
 				return 1 << (id - 1)
@@ -258,31 +295,6 @@ func init() {
 				return 1 << (id - 101 + 9)
 			} else {
 				return 1 << (id - 201 + 18)
-			}
-		}
-
-		// everyone
-		{
-			everyone := int32(0)
-			for _, member := range members {
-				everyone |= memberIdToBitIndex(member.Id)
-			}
-			memberOptions += fmt.Sprintf(memberPattern, everyone, "Everyone")
-		}
-		// group
-		{
-			group := [4]int32{}
-			for _, member := range members {
-				group[member.MemberGroup] |= memberIdToBitIndex(member.Id)
-			}
-			for i := int32(1); i <= 3; i++ {
-				memberOptions += fmt.Sprintf(memberPattern, group[i], gd.MemberGroup[i].GroupName)
-			}
-		}
-		// member
-		{
-			for _, member := range members {
-				memberOptions += fmt.Sprintf(memberPattern, memberIdToBitIndex(member.Id), member.Name)
 			}
 		}
 

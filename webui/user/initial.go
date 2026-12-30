@@ -28,9 +28,10 @@ func userInitial(ctx *gin.Context) {
 	if lang == "" {
 		lang = "en"
 	}
-	ctx.Set("locale", locale.Locales[lang])
-	ctx.Set("gamedata", locale.Locales[lang].Gamedata)
-	ctx.Set("dictionary", locale.Locales[lang].Dictionary)
+	loc := locale.EnsureLoaded(lang)
+	ctx.Set("locale", loc)
+	ctx.Set("gamedata", loc.Gamedata)
+	ctx.Set("dictionary", loc.Dictionary)
 
 	var session *userdata.Session
 	defer func() { session.Close() }()

@@ -5,6 +5,7 @@ package main
 import (
 	"elichika/config"
 	_ "elichika/handler"
+	"elichika/locale"
 	"elichika/log"
 	"elichika/router"
 	"elichika/shutdown"
@@ -28,6 +29,7 @@ func checkCli() bool {
 		}
 	}
 	if os.Args[1] == "fix_training_trees" {
+		locale.EnsureLoaded("en")
 		user_training_tree.FixUsersTrainingTrees()
 	}
 	log.Println("CLI is reserved for special behaviour, the server will now exit, start it again without any argument!")
