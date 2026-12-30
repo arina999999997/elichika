@@ -51,53 +51,12 @@ type TrainingTree struct {
 func (tree *TrainingTree) populate(gamedata *Gamedata) {
 	tree.TrainingTreeMapping = gamedata.TrainingTreeMapping[*tree.TrainingTreeMappingMId]
 	tree.TrainingTreeMappingMId = &tree.TrainingTreeMapping.Id
-	{
-		var err error
-		gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-			err = session.Table("m_training_tree_card_param").Where("id = ?", tree.TrainingTreeCardParamMId).OrderBy("training_content_no").Find(&tree.TrainingTreeCardParams)
-		})
-		tree.TrainingTreeCardParams = append([]TrainingTreeCardParam{TrainingTreeCardParam{}}, tree.TrainingTreeCardParams...)
-		utils.CheckErr(err)
-	}
-
-	{
+	tree.TrainingTreeCardParams = append([]TrainingTreeCardParam{{}}, tree.TrainingTreeCardParams...)
+	if tree.TrainingTreeCardStorySides == nil {
 		tree.TrainingTreeCardStorySides = make(map[int32]int32)
-		stories := []TrainingTreeCardStorySide{}
-		var err error
-		gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-			err = session.Table("m_training_tree_card_story_side").Where("card_m_id = ?", tree.Id).Find(&stories)
-		})
-		utils.CheckErr(err)
-		for _, story := range stories {
-			tree.TrainingTreeCardStorySides[story.TrainingContentType] = story.StorySideMId
-		}
 	}
-
-	{
-		var err error
-		gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-			err = session.Table("m_training_tree_card_suit").Where("card_m_id = ?", tree.Id).OrderBy("training_content_no").Cols("suit_m_id").Find(&tree.SuitMIds)
-		})
-		utils.CheckErr(err)
-		tree.SuitMIds = append([]int32{0}, tree.SuitMIds...)
-	}
-
-	{
-		var err error
-		gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-			err = session.Table("m_training_tree_card_voice").Where("card_m_id = ?", tree.Id).OrderBy("training_content_no").Cols("navi_action_id").Find(&tree.NaviActionIds)
-		})
-		utils.CheckErr(err)
-		tree.NaviActionIds = append([]int32{0}, tree.NaviActionIds...)
-	}
-
-	{
-		var err error
-		gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-			err = session.Table("m_training_tree_progress_reward").Where("card_master_id = ?", tree.Id).OrderBy("activate_num").Find(&tree.TrainingTreeProgressRewards)
-		})
-		utils.CheckErr(err)
-	}
+	tree.SuitMIds = append([]int32{0}, tree.SuitMIds...)
+	tree.NaviActionIds = append([]int32{0}, tree.NaviActionIds...)
 }
 
 func loadTrainingTree(gamedata *Gamedata) {
@@ -108,7 +67,88 @@ func loadTrainingTree(gamedata *Gamedata) {
 		err = session.Table("m_training_tree").Find(&gamedata.TrainingTree)
 	})
 	utils.CheckErr(err)
+
+	type paramRow struct {
+		Id    int32                 `xorm:"'id'"`
+		Param TrainingTreeCardParam `xorm:"extends"`
+	}
+	var allParams []paramRow
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_training_tree_card_param").OrderBy("id, training_content_no").Find(&allParams)
+	})
+	utils.CheckErr(err)
+	paramsById := make(map[int32][]TrainingTreeCardParam)
+	for _, r := range allParams {
+		paramsById[r.Id] = append(paramsById[r.Id], r.Param)
+	}
+
+	type storyRow struct {
+		CardMId int32                     `xorm:"'card_m_id'"`
+		Story   TrainingTreeCardStorySide `xorm:"extends"`
+	}
+	var allStories []storyRow
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_training_tree_card_story_side").Find(&allStories)
+	})
+	utils.CheckErr(err)
+	for _, r := range allStories {
+		if tree, ok := gamedata.TrainingTree[r.CardMId]; ok {
+			if tree.TrainingTreeCardStorySides == nil {
+				tree.TrainingTreeCardStorySides = make(map[int32]int32)
+			}
+			tree.TrainingTreeCardStorySides[r.Story.TrainingContentType] = r.Story.StorySideMId
+		}
+	}
+
+	type suitRow struct {
+		CardMId int32 `xorm:"'card_m_id'"`
+		SuitMId int32 `xorm:"'suit_m_id'"`
+	}
+	var allSuits []suitRow
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_training_tree_card_suit").OrderBy("card_m_id, training_content_no").Cols("card_m_id", "suit_m_id").Find(&allSuits)
+	})
+	utils.CheckErr(err)
+	for _, r := range allSuits {
+		if tree, ok := gamedata.TrainingTree[r.CardMId]; ok {
+			tree.SuitMIds = append(tree.SuitMIds, r.SuitMId)
+		}
+	}
+
+	type voiceRow struct {
+		CardMId      int32 `xorm:"'card_m_id'"`
+		NaviActionId int32 `xorm:"'navi_action_id'"`
+	}
+	var allVoices []voiceRow
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_training_tree_card_voice").OrderBy("card_m_id, training_content_no").Cols("card_m_id", "navi_action_id").Find(&allVoices)
+	})
+	utils.CheckErr(err)
+	for _, r := range allVoices {
+		if tree, ok := gamedata.TrainingTree[r.CardMId]; ok {
+			tree.NaviActionIds = append(tree.NaviActionIds, r.NaviActionId)
+		}
+	}
+
+	type rewardRow struct {
+		CardMasterId int32                      `xorm:"'card_master_id'"`
+		Reward       TrainingTreeProgressReward `xorm:"extends"`
+	}
+	var allRewards []rewardRow
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_training_tree_progress_reward").OrderBy("card_master_id, activate_num").Find(&allRewards)
+	})
+	utils.CheckErr(err)
+	for _, r := range allRewards {
+		if tree, ok := gamedata.TrainingTree[r.CardMasterId]; ok {
+			tree.TrainingTreeProgressRewards = append(tree.TrainingTreeProgressRewards, r.Reward)
+		}
+	}
+
 	for _, tree := range gamedata.TrainingTree {
+		if params, ok := paramsById[tree.TrainingTreeCardParamMId]; ok {
+			tree.TrainingTreeCardParams = params
+		}
 		tree.populate(gamedata)
 	}
 }

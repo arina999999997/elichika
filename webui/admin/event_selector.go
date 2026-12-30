@@ -1,7 +1,7 @@
 package admin
 
 import (
-	"elichika/gamedata"
+	"elichika/locale"
 	"elichika/router"
 	"elichika/subsystem/event"
 	"elichika/utils"
@@ -18,12 +18,8 @@ type EventSelectForm struct {
 	Event *int32 `json:"event" of_type:"select" of_options_external:"events" of_label:"Event"`
 }
 
-func init() {
-	// TODO(locale): Make other language available too
-	object_form.SetExternalOptions("events", gamedata.GamedataByLocale["en"].EventAvailable.GetEventToIdList())
-}
-
 func EventSelector(ctx *gin.Context) {
+	object_form.SetExternalOptions("events", locale.EnsureLoaded("en").Gamedata.EventAvailable.GetEventToIdList())
 	ctx.Header("Content-Type", "text/html")
 
 	starts := `<head><meta name="viewport" content="width=device-width, initial-scale=1"/></head>
@@ -42,6 +38,7 @@ func EventSelector(ctx *gin.Context) {
 }
 
 func ChangeEvent(ctx *gin.Context) {
+	locale.EnsureLoaded("en")
 	eventForm := EventSelectForm{}
 	err := object_form.ParseForm(ctx, &eventForm)
 	utils.CheckErr(err)
@@ -53,6 +50,7 @@ func ChangeEvent(ctx *gin.Context) {
 // instead of selecting an event, schedule an event that would be selected by the event auto scheduler
 // also add the event auto scheduler into the scheduled task if necessary
 func EventScheduler(ctx *gin.Context) {
+	object_form.SetExternalOptions("events", locale.EnsureLoaded("en").Gamedata.EventAvailable.GetEventToIdList())
 	ctx.Header("Content-Type", "text/html")
 
 	starts := `<head><meta name="viewport" content="width=device-width, initial-scale=1"/></head>
@@ -70,6 +68,7 @@ func EventScheduler(ctx *gin.Context) {
 }
 
 func ScheduleEvent(ctx *gin.Context) {
+	locale.EnsureLoaded("en")
 	eventForm := EventSelectForm{}
 	err := object_form.ParseForm(ctx, &eventForm)
 	utils.CheckErr(err)

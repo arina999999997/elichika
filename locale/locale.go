@@ -11,6 +11,9 @@ import (
 	"elichika/utils"
 
 	"fmt"
+	"os"
+	"strings"
+	"sync"
 	"time"
 
 	"xorm.io/xorm"
@@ -18,9 +21,18 @@ import (
 
 // create one engine for each potential file being read
 // each locale is free to create and store its own session
-var engines = map[string]*xorm.Engine{}
+var (
+	enginesMu            sync.Mutex
+	engines              = map[string]*xorm.Engine{}
+	assetLoadMu          sync.Mutex
+	gamedataMu           sync.Mutex
+	rememberLocaleMu     sync.Mutex
+	lastRememberedLocale string
+)
 
 func GetEngine(path string) *xorm.Engine {
+	enginesMu.Lock()
+	defer enginesMu.Unlock()
 	engine, exist := engines[path]
 	if exist {
 		return engine
@@ -38,6 +50,9 @@ type Locale struct {
 	MasterVersion string
 	Gamedata      *gamedata.Gamedata
 	Dictionary    *dictionary.Dictionary
+
+	loadMu sync.Mutex
+	loaded bool
 }
 
 func (locale *Locale) LoadGamedata(syncChannel chan struct{}) {
@@ -47,10 +62,11 @@ func (locale *Locale) LoadGamedata(syncChannel chan struct{}) {
 	masterdataDb, err := db.NewDatabase(locale.Path + "masterdata.db")
 	utils.CheckErr(err)
 	locale.Gamedata.Init(locale.Language, masterdataDb, serverdata.Database, locale.Dictionary, syncChannel)
-
 }
 
 func (locale *Locale) LoadAsset() {
+	assetLoadMu.Lock()
+	defer assetLoadMu.Unlock()
 	AssetdataEngine := GetEngine(fmt.Sprintf("%s/asset_a_%s.db", locale.Path, locale.Language))
 	AssetdataEngine.SetMaxOpenConns(50)
 	AssetdataEngine.SetMaxIdleConns(10)
@@ -60,6 +76,68 @@ func (locale *Locale) LoadAsset() {
 	AssetdataEngine.SetMaxOpenConns(50)
 	AssetdataEngine.SetMaxIdleConns(10)
 	assetdata.Init(locale.Language, AssetdataEngine)
+}
+
+func (locale *Locale) EnsureLoaded() {
+	locale.loadMu.Lock()
+	defer locale.loadMu.Unlock()
+	if locale.loaded {
+		return
+	}
+	start := time.Now()
+	log.Println("Lazy-loading locale: ", locale.Language)
+	syncChannel := make(chan struct{}, 1)
+	go locale.LoadGamedata(syncChannel)
+	locale.LoadAsset()
+	<-syncChannel
+	gamedataMu.Lock()
+	gamedata.GamedataByLocale[locale.Language] = locale.Gamedata
+	if gamedata.Instance == nil {
+		gamedata.Instance = locale.Gamedata
+	}
+	gamedataMu.Unlock()
+	locale.loaded = true
+	log.Println("Finished lazy-loading locale ", locale.Language, " in: ", time.Since(start))
+}
+
+func EnsureLoaded(language string) *Locale {
+	loc, ok := Locales[language]
+	if !ok {
+		log.Panic("unsupported locale: " + language)
+	}
+	loc.EnsureLoaded()
+	return loc
+}
+
+func lastLocalePath() string {
+	return config.RootPath + "last_locale.txt"
+}
+
+func PreloadLocale() string {
+	if data, err := os.ReadFile(lastLocalePath()); err == nil {
+		saved := strings.TrimSpace(string(data))
+		if _, ok := Locales[saved]; ok {
+			rememberLocaleMu.Lock()
+			lastRememberedLocale = saved
+			rememberLocaleMu.Unlock()
+			return saved
+		}
+	}
+	return config.DefaultPreloadLocale
+}
+
+func RememberLocale(language string) {
+	if _, ok := Locales[language]; !ok {
+		return
+	}
+	rememberLocaleMu.Lock()
+	if lastRememberedLocale == language {
+		rememberLocaleMu.Unlock()
+		return
+	}
+	lastRememberedLocale = language
+	rememberLocaleMu.Unlock()
+	_ = os.WriteFile(lastLocalePath(), []byte(language+"\n"), 0644)
 }
 
 var (
@@ -77,31 +155,11 @@ func addLocale(path, language, masterVersion, startUpKey string) {
 }
 
 func init() {
-	start := time.Now()
 	gamedata.GenerateLoadOrder()
 	Locales = make(map[string](*Locale))
-	syncChannel := make(chan struct{})
 	addLocale(config.JpMasterdataPath, "ja", config.MasterVersionJp, config.JpStartupKey)
 	addLocale(config.GlMasterdataPath, "en", config.MasterVersionGl, config.GlStartupKey)
 	addLocale(config.GlMasterdataPath, "zh", config.MasterVersionGl, config.GlStartupKey)
 	addLocale(config.GlMasterdataPath, "ko", config.MasterVersionGl, config.GlStartupKey)
-
-	for _, locale := range Locales {
-		go locale.LoadGamedata(syncChannel)
-	}
-	// asset write to the same space so needed to be load manually
-	for _, locale := range Locales {
-		locale.LoadAsset()
-	}
-	for i := len(Locales); i > 0; i-- {
-		<-syncChannel
-	}
-	finish := time.Now()
-	log.Println("Finished loading databases in: ", finish.Sub(start))
-	for language, locale := range Locales {
-		gamedata.GamedataByLocale[language] = locale.Gamedata
-		// because the order of has map is random, this instance is guaranteed to not
-		// be a specific version, so don't depend on it
-		gamedata.Instance = locale.Gamedata
-	}
+	log.Println("Registered locales for lazy loading (ja, en, zh, ko)")
 }

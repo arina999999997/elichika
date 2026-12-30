@@ -61,14 +61,21 @@ package assetdata
 // - the pack name is different across all locale.
 // - if 2 locales share a pack that has the same pack name, then these pack are the same.
 import (
+	"sync"
+
 	"xorm.io/xorm"
 )
 
-var NameToLocale = map[string]string{}
-var Metapack = map[string]*MetapackType{}
-var Pack = map[string]*PackType{}
+var (
+	mu           sync.RWMutex
+	NameToLocale = map[string]string{}
+	Metapack     = map[string]*MetapackType{}
+	Pack         = map[string]*PackType{}
+)
 
 func Init(locale string, assetdata *xorm.Engine) {
+	mu.Lock()
+	defer mu.Unlock()
 	session := assetdata.NewSession()
 	defer session.Close()
 	loadMetapack(locale, session)

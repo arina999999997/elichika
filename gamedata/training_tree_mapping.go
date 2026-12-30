@@ -35,11 +35,6 @@ type TrainingTreeMapping struct {
 }
 
 func (treeMapping *TrainingTreeMapping) populate(gamedata *Gamedata) {
-	var err error
-	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-		err = session.Table("m_training_tree_cell_content").Where("id = ?", treeMapping.TrainingTreeCellContentMId).OrderBy("cell_id").Find(&treeMapping.TrainingTreeCellContents)
-	})
-	utils.CheckErr(err)
 	for i := range treeMapping.TrainingTreeCellContents {
 		treeMapping.TrainingTreeCellContents[i].populate(gamedata)
 	}
@@ -55,7 +50,28 @@ func loadTrainingTreeMapping(gamedata *Gamedata) {
 		err = session.Table("m_training_tree_mapping").Find(&gamedata.TrainingTreeMapping)
 	})
 	utils.CheckErr(err)
+
+	type cellContentRow struct {
+		Id      int32                   `xorm:"'id'"`
+		Content TrainingTreeCellContent `xorm:"extends"`
+	}
+	var allContents []cellContentRow
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_training_tree_cell_content").OrderBy("id, cell_id").Find(&allContents)
+	})
+	utils.CheckErr(err)
+	contentsById := make(map[int32][]TrainingTreeCellContent)
+	for _, r := range allContents {
+		contentsById[r.Id] = append(contentsById[r.Id], r.Content)
+	}
+
 	for _, treeMapping := range gamedata.TrainingTreeMapping {
+		if contents, ok := contentsById[treeMapping.TrainingTreeCellContentMId]; ok {
+			// copy slice so mappings sharing a content id don't alias each other
+			copied := make([]TrainingTreeCellContent, len(contents))
+			copy(copied, contents)
+			treeMapping.TrainingTreeCellContents = copied
+		}
 		treeMapping.populate(gamedata)
 	}
 }

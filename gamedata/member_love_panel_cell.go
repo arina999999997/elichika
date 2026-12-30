@@ -24,11 +24,6 @@ type MemberLovePanelCell struct {
 func (cell *MemberLovePanelCell) populate(gamedata *Gamedata) {
 	cell.MemberLovePanel = gamedata.MemberLovePanel[*cell.MemberLovePanelMasterId]
 	cell.MemberLovePanelMasterId = &cell.MemberLovePanel.Id
-	var err error
-	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
-		err = session.Table("m_member_love_panel_cell_source_content").Where("member_love_panel_cell_master_id = ?", cell.Id).Find(&cell.Resources)
-	})
-	utils.CheckErr(err)
 }
 
 func loadMemberLovePanelCell(gamedata *Gamedata) {
@@ -39,6 +34,22 @@ func loadMemberLovePanelCell(gamedata *Gamedata) {
 		err = session.Table("m_member_love_panel_cell").Find(&gamedata.MemberLovePanelCell)
 	})
 	utils.CheckErr(err)
+
+	type resourceRow struct {
+		CellMasterId int32          `xorm:"'member_love_panel_cell_master_id'"`
+		Resource     client.Content `xorm:"extends"`
+	}
+	var allResources []resourceRow
+	gamedata.MasterdataDb.Do(func(session *xorm.Session) {
+		err = session.Table("m_member_love_panel_cell_source_content").OrderBy("member_love_panel_cell_master_id, display_order").Find(&allResources)
+	})
+	utils.CheckErr(err)
+	for _, r := range allResources {
+		if cell, ok := gamedata.MemberLovePanelCell[r.CellMasterId]; ok {
+			cell.Resources = append(cell.Resources, r.Resource)
+		}
+	}
+
 	for _, cell := range gamedata.MemberLovePanelCell {
 		cell.populate(gamedata)
 	}

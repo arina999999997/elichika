@@ -11,6 +11,7 @@ import (
 
 	"fmt"
 	"net/http"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 )
@@ -76,7 +77,26 @@ func (rh *ResourceHelper) ToHTML(id int) string {
 	return html
 }
 
+var resourceHelpersOnce sync.Once
+
+func ensureResourceHelpers() {
+	resourceHelpersOnce.Do(func() {
+		gd := locale.EnsureLoaded("en").Gamedata
+		AddResourceHelper("Add training materials (including memorials and signed boards)", gd.ContentsByContentType[enum.ContentTypeTrainingMaterial], 1000000)
+		AddResourceHelper("Add grade up items", gd.ContentsByContentType[enum.ContentTypeGradeUpper], 100000)
+		AddResourceHelper("Add training tickets", gd.ContentsByContentType[enum.ContentTypeRecoveryAp], 10000)
+		AddResourceHelper("Add LP candies", gd.ContentsByContentType[enum.ContentTypeRecoveryLp], 10000)
+		AddResourceHelper("Add exchange currencies", gd.ContentsByContentType[enum.ContentTypeExchangeEventPoint], 10000000)
+		AddResourceHelper("Add accessory practice items", gd.ContentsByContentType[enum.ContentTypeAccessoryLevelUp], 1000000)
+		AddResourceHelper("Add accessory rarity up items", gd.ContentsByContentType[enum.ContentTypeAccessoryLevelUp], 1000000)
+		AddResourceHelper("Add skip ticket", gd.ContentsByContentType[enum.ContentTypeLiveSkipTicket], 1000000)
+		AddResourceHelper("Add memory key (open old event story)", gd.ContentsByContentType[enum.ContentTypeStoryEventUnlock], 10000)
+		AddResourceHelper("Add water bottle (recover DLP PP)", gd.ContentsByContentType[enum.ContentTypeRecoveryTowerCardUsedCount], 10000)
+	})
+}
+
 func resourceHelperForm(ctx *gin.Context) {
+	ensureResourceHelpers()
 	form :=
 		`<div><label>Add some resource to make your playthrough easier / faster.</label></div>
 <div><label>You can (or at least will be able to) get all the (relevant) resource from the game, but some will take forever (like signed boards).</label></div>
@@ -107,6 +127,7 @@ func resourceHelperForm(ctx *gin.Context) {
 }
 
 func resourceHelperHandler(ctx *gin.Context) {
+	ensureResourceHelpers()
 	id := webui_utils.GetFormInt32(ctx, "id")
 	amount := webui_utils.GetFormInt32(ctx, "amount")
 	session := ctx.MustGet("session").(*userdata.Session)
@@ -125,16 +146,4 @@ func init() {
 	router.AddHandler("/webui/user", "GET", "/resource_helper", resourceHelperForm)
 	router.AddHandler("/webui/user", "POST", "/resource_helper", resourceHelperHandler)
 	router.AddHandler("/webui/user", "POST", "/accessory", AccessoryHandler)
-	gamedata := locale.Locales["en"].Gamedata
-
-	AddResourceHelper("Add training materials (including memorials and signed boards)", gamedata.ContentsByContentType[enum.ContentTypeTrainingMaterial], 1000000)
-	AddResourceHelper("Add grade up items", gamedata.ContentsByContentType[enum.ContentTypeGradeUpper], 100000)
-	AddResourceHelper("Add training tickets", gamedata.ContentsByContentType[enum.ContentTypeRecoveryAp], 10000)
-	AddResourceHelper("Add LP candies", gamedata.ContentsByContentType[enum.ContentTypeRecoveryLp], 10000)
-	AddResourceHelper("Add exchange currencies", gamedata.ContentsByContentType[enum.ContentTypeExchangeEventPoint], 10000000)
-	AddResourceHelper("Add accessory practice items", gamedata.ContentsByContentType[enum.ContentTypeAccessoryLevelUp], 1000000)
-	AddResourceHelper("Add accessory rarity up items", gamedata.ContentsByContentType[enum.ContentTypeAccessoryLevelUp], 1000000)
-	AddResourceHelper("Add skip ticket", gamedata.ContentsByContentType[enum.ContentTypeLiveSkipTicket], 1000000)
-	AddResourceHelper("Add memory key (open old event story)", gamedata.ContentsByContentType[enum.ContentTypeStoryEventUnlock], 10000)
-	AddResourceHelper("Add water bottle (recover DLP PP)", gamedata.ContentsByContentType[enum.ContentTypeRecoveryTowerCardUsedCount], 10000)
 }
