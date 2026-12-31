@@ -8,7 +8,7 @@ import (
 	"crypto/md5"
 	"crypto/sha1"
 	"encoding/hex"
-
+	"io"
 	"os"
 
 	hwdecrypt "github.com/arina999999997/gohwdecrypt"
@@ -30,21 +30,24 @@ func versionString(shaInHex string) string {
 }
 
 func fileSha1(fileName string) []byte {
-	file, err := os.ReadFile(fileName)
-	if err != nil {
-		file = []byte{}
+	h := sha1.New()
+	f, err := os.Open(fileName)
+	if err == nil {
+		defer f.Close()
+		_, _ = io.Copy(h, f)
 	}
-	sha1 := sha1.Sum(file)
-	return sha1[:]
+	return h.Sum(nil)
 }
 
 func fileSha1AndSize(fileName string) ([]byte, int) {
-	file, err := os.ReadFile(fileName)
-	if err != nil {
-		file = []byte{}
+	h := sha1.New()
+	var n int64
+	f, err := os.Open(fileName)
+	if err == nil {
+		defer f.Close()
+		n, _ = io.Copy(h, f)
 	}
-	sha1 := sha1.Sum(file)
-	return sha1[:], len(file)
+	return h.Sum(nil), int(n)
 }
 
 func updateClientDb(baseDir string, masterdataRefs []string) {
@@ -52,19 +55,28 @@ func updateClientDb(baseDir string, masterdataRefs []string) {
 	oldVersion := ""
 	newFileVersion := map[string]string{}
 	mMap := map[string]*manifest{}
+	shaCache := map[string]string{}
+	cachedSha1Hex := func(path string) string {
+		if h, ok := shaCache[path]; ok {
+			return h
+		}
+		h := hex.EncodeToString(fileSha1(path))
+		shaCache[path] = h
+		return h
+	}
 	for _, refPath := range masterdataRefs {
 		log.Println(baseDir + refPath)
 		f, err := os.Open(baseDir + refPath)
 		utils.CheckErr(err)
-		defer f.Close()
 		mMap[refPath] = newManifest(f)
+		f.Close()
 		if oldVersion == "" {
 			oldVersion = mMap[refPath].Version
 		} else if oldVersion != mMap[refPath].Version {
 			log.Panic("manifest files must come from the same version")
 		}
 		for _, file := range mMap[refPath].Files {
-			actualFileVersion := hex.EncodeToString(fileSha1(baseDir + file.Name))
+			actualFileVersion := cachedSha1Hex(baseDir + file.Name)
 			if actualFileVersion != file.SHA {
 				newFileVersion[file.Name] = actualFileVersion
 			}
@@ -82,7 +94,7 @@ func updateClientDb(baseDir string, masterdataRefs []string) {
 			for i := range m.Files {
 				inputFile := baseDir + m.Files[i].Name
 				existingFile := config.StaticDataPath + oldVersion + "/" + m.Files[i].Name
-				if hex.EncodeToString(fileSha1(existingFile)) != m.Files[i].EncryptedSHA {
+				if cachedSha1Hex(existingFile) != m.Files[i].EncryptedSHA {
 					log.Println("Integrity error detected for file: ", m.Files[i].Name, ", rekeying")
 					// remove the file first, if it exists
 					if fileExist(existingFile) {
@@ -90,6 +102,7 @@ func updateClientDb(baseDir string, masterdataRefs []string) {
 						utils.CheckErr(err)
 					}
 					rekey(inputFile, existingFile, &m.Files[i], keySpec)
+					delete(shaCache, existingFile)
 					updated = true
 				}
 			}
@@ -136,33 +149,34 @@ func updateClientDb(baseDir string, masterdataRefs []string) {
 func init() {
 	databaseInit()
 
-	// Gl
-	masterdataRefGls := []string{}
-	for _, p := range config.Platforms {
-		for _, l := range config.GlLanguages {
-			masterdataRefGls = append(masterdataRefGls, "masterdata_"+p+"_"+l)
+	if config.EnableGlClientDb {
+		masterdataRefGls := []string{}
+		for _, p := range config.Platforms {
+			for _, l := range config.GlLanguages {
+				masterdataRefGls = append(masterdataRefGls, "masterdata_"+p+"_"+l)
+			}
 		}
+		updateClientDb(config.GlMasterdataPath, masterdataRefGls)
+		config.MasterVersionGl = readMasterdataManinest(config.GlMasterdataPath + "masterdata_a_en")
+		log.Println("gl master version:", config.MasterVersionGl)
 	}
-	updateClientDb(config.GlMasterdataPath, masterdataRefGls)
-	// Jp
-	masterdataRefJps := []string{}
-	for _, p := range config.Platforms {
-		for _, l := range config.JpLanguages {
-			masterdataRefJps = append(masterdataRefJps, "masterdata_"+p+"_"+l)
+	if config.EnableJpClientDb {
+		masterdataRefJps := []string{}
+		for _, p := range config.Platforms {
+			for _, l := range config.JpLanguages {
+				masterdataRefJps = append(masterdataRefJps, "masterdata_"+p+"_"+l)
+			}
 		}
+		updateClientDb(config.JpMasterdataPath, masterdataRefJps)
+		config.MasterVersionJp = readMasterdataManinest(config.JpMasterdataPath + "masterdata_a_ja")
+		log.Println("jp master version:", config.MasterVersionJp)
 	}
-	updateClientDb(config.JpMasterdataPath, masterdataRefJps)
-
-	config.MasterVersionGl = readMasterdataManinest(config.GlMasterdataPath + "masterdata_a_en")
-	config.MasterVersionJp = readMasterdataManinest(config.JpMasterdataPath + "masterdata_a_ja")
-
-	log.Println("gl master version:", config.MasterVersionGl)
-	log.Println("jp master version:", config.MasterVersionJp)
 }
 
 func readMasterdataManinest(path string) string {
 	file, err := os.Open(path)
 	utils.CheckErr(err)
+	defer file.Close()
 	buff := make([]byte, 1024)
 	count, err := file.Read(buff)
 	utils.CheckErr(err)
