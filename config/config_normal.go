@@ -3,5 +3,7 @@
 package config
 
 var (
-	RootPath = ""
+	RootPath         = ""
+	EnableGlClientDb = true
+	EnableJpClientDb = true
 )
