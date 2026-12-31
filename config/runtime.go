@@ -98,7 +98,7 @@ var confs = []*RuntimeConfig{}
 
 func UpdateConfig(newConfig *RuntimeConfig) {
 	confs = append(confs, Conf)
-	newConfig.Save("./config.json") // this has lock so the file can't be corrupted
+	newConfig.Save(ConfigPath) // this has lock so the file can't be corrupted
 	// this should be safe because we overwrite the pointer, not the object
 	// if someone had an old version of confs then they would just have an access to the old config until they discard it
 	// this also assume the pointer size is less than machine word, which it should be

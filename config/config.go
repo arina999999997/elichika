@@ -25,8 +25,9 @@ var (
 	ServerdataPath  = RootPath + "serverdata.db"
 	UserdataPath    = RootPath + "userdata.db"
 	ServerstatePath = RootPath + "serverstate.db"
+	ConfigPath      = RootPath + "config.json"
 
-	UserDataBackupPath = "backup/"
+	UserDataBackupPath = RootPath + "backup/"
 
 	MasterVersionGl = "2d61e7b4e89961c7" // read from GL database, so user can update db just by changing that
 	MasterVersionJp = "b66ec2295e9a00aa" // ditto
@@ -48,7 +49,7 @@ var (
 
 func init() {
 	os.MkdirAll(UserDataBackupPath, 0755)
-	Conf = Load("./config.json")
+	Conf = Load(ConfigPath)
 	loc, err := time.LoadLocation(*Conf.TimeZone)
 	utils.CheckErr(err)
 	time.Local = loc
