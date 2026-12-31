@@ -19,8 +19,7 @@ COPY ./ ./
 RUN sed -i 's|userdata.db|/data/userdata.db|g' config/config.go
 RUN sed -i 's|serverdata.db|/data/serverdata.db|g' config/config.go
 
-RUN sed -i 's|./config.json|/data/config.json|g' config/config.go
-RUN sed -i 's|./config.json|/data/config.json|g' config/runtime.go
+RUN sed -i 's|config.json|/data/config.json|g' config/config.go
 
 RUN export PATH=$PATH:/usr/local/go/bin && \
     GOOS=$TARGETOS GOARCH=$TARGETARCH \
