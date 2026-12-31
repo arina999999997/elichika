@@ -3,5 +3,6 @@
 package config
 
 var (
-	RootPath = ""
+	RootPath       = ""
+	AssetPlatforms = []string{"a", "i"}
 )
