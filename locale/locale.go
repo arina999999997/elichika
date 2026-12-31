@@ -51,15 +51,12 @@ func (locale *Locale) LoadGamedata(syncChannel chan struct{}) {
 }
 
 func (locale *Locale) LoadAsset() {
-	AssetdataEngine := GetEngine(fmt.Sprintf("%s/asset_a_%s.db", locale.Path, locale.Language))
-	AssetdataEngine.SetMaxOpenConns(50)
-	AssetdataEngine.SetMaxIdleConns(10)
-	assetdata.Init(locale.Language, AssetdataEngine)
-
-	AssetdataEngine = GetEngine(fmt.Sprintf("%s/asset_i_%s.db", locale.Path, locale.Language))
-	AssetdataEngine.SetMaxOpenConns(50)
-	AssetdataEngine.SetMaxIdleConns(10)
-	assetdata.Init(locale.Language, AssetdataEngine)
+	for _, platform := range config.AssetPlatforms {
+		AssetdataEngine := GetEngine(fmt.Sprintf("%s/asset_%s_%s.db", locale.Path, platform, locale.Language))
+		AssetdataEngine.SetMaxOpenConns(50)
+		AssetdataEngine.SetMaxIdleConns(10)
+		assetdata.Init(locale.Language, AssetdataEngine)
+	}
 }
 
 var (

@@ -4,6 +4,7 @@ import (
 	"elichika/log"
 	"elichika/utils"
 
+	"database/sql"
 	"fmt"
 
 	"xorm.io/xorm"
@@ -21,30 +22,44 @@ type PackType struct {
 
 func loadPack(locale string, session *xorm.Session) {
 	log.Println("Loading Pack")
-	packs := []*PackType{}
-	err := session.Table("m_asset_package_mapping").Find(&packs)
+	rows, err := session.Engine().DB().DB.Query(
+		"SELECT pack_name, file_size, metapack_name, metapack_offset FROM m_asset_package_mapping",
+	)
 	utils.CheckErr(err)
+	defer rows.Close()
+
 	cnt := 0
-	for _, pack := range packs {
-		_, exist := Metapack[pack.PackName]
-		if exist {
-			log.Panic(fmt.Sprint("same name used for both a pack and a metapack: ", pack.PackName,
-				"\nLocale: ", locale, ", previous locale: ", NameToLocale[pack.PackName]))
+	var packName string
+	var fileSize int
+	var metapackName sql.NullString
+	var metapackOffset int
+	for rows.Next() {
+		err = rows.Scan(&packName, &fileSize, &metapackName, &metapackOffset)
+		utils.CheckErr(err)
+
+		if _, exist := Metapack[packName]; exist {
+			log.Panic(fmt.Sprint("same name used for both a pack and a metapack: ", packName,
+				"\nLocale: ", locale, ", previous locale: ", NameToLocale[packName]))
 		}
-		if pack.MetapackName != nil {
-			pack.Metapack = Metapack[*pack.MetapackName]
-		}
-		previous, exist := Pack[pack.PackName]
-		if !exist {
-			Pack[pack.PackName] = pack
-			NameToLocale[pack.PackName] = locale
-			cnt++
+		if previous, exist := Pack[packName]; exist {
+			if previous.FileSize != fileSize {
+				// TODO(assert): This doesn't necessarily imply all packs are the same, some test is necessary
+				log.Panic(fmt.Sprint("pack name reused: ", *previous, packName, fileSize))
+			}
 			continue
 		}
-		if previous.FileSize != pack.FileSize {
-			// TODO(assert): This doesn't necessarily imply all packs are the same, some test is necessary
-			log.Panic(fmt.Sprint("pack name reused: ", *previous, *pack))
+		pack := &PackType{
+			PackName:       packName,
+			FileSize:       fileSize,
+			MetapackOffset: metapackOffset,
 		}
+		if metapackName.Valid {
+			pack.Metapack = Metapack[metapackName.String]
+		}
+		Pack[packName] = pack
+		NameToLocale[packName] = locale
+		cnt++
 	}
+	utils.CheckErr(rows.Err())
 	log.Printf("Loaded %d new pack\n", cnt)
 }
